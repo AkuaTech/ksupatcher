@@ -55,6 +55,7 @@ fun OtaScreen(
     isCheckingRoot: Boolean,
     variant: KsuVariant,
     moduleName: String?,
+    kmi: String,
     allowShell: Boolean,
     enableAdbd: Boolean,
     onVariantSelected: (KsuVariant) -> Unit,
@@ -181,6 +182,11 @@ fun OtaScreen(
 
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             AppStepHeader(number = "02", title = "Action")
+            Text(
+                text = "KMI: $kmi",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
             FileSelector(
                 label = "Kernel Module",
                 fileName = moduleName,

@@ -47,7 +47,9 @@ import me.rerere.hugeicons.stroke.Save
 import me.rerere.hugeicons.stroke.SlidersHorizontal
 import me.rerere.hugeicons.stroke.Tick01
 import androidx.compose.ui.text.style.TextOverflow
+import org.akuatech.ksupatcher.data.UpdateConfig
 import org.akuatech.ksupatcher.ui.components.*
+import org.akuatech.ksupatcher.util.DeviceSupport
 import org.akuatech.ksupatcher.util.defaultLogFileName
 import org.akuatech.ksupatcher.util.writeLogToUri
 import org.akuatech.ksupatcher.viewmodel.InstallMethod
@@ -61,6 +63,7 @@ fun PatchScreen(
     state: UiState,
     onVariantSelected: (KsuVariant) -> Unit,
     onMethodSelected: (InstallMethod) -> Unit,
+    onKmiSelected: (String) -> Unit,
     onPickBoot: (Uri) -> Unit,
     onPickModule: (Uri) -> Unit,
     onRunPatch: () -> Unit,
@@ -159,7 +162,7 @@ fun PatchScreen(
         ) {
             AppActionTile(
                 title = "Patch",
-                subtitle = "Boot Image",
+                subtitle = "init_boot / boot",
                 icon = HugeIcons.Edit01,
                 selected = patch.method == InstallMethod.PATCH,
                 onClick = { onMethodSelected(InstallMethod.PATCH) },
@@ -181,12 +184,16 @@ fun PatchScreen(
         AppStepHeader(number = "03", title = "Action")
         Spacer(modifier = Modifier.height(12.dp))
 
+        KmiSelector(kmi = patch.kmi, onSelect = onKmiSelected)
+
+        Spacer(modifier = Modifier.height(12.dp))
+
         if (patch.method == InstallMethod.PATCH) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 FileSelector(
-                    label = "Boot Image",
+                    label = "Boot / init_boot Image",
                     fileName = patch.bootImageName,
-                    placeholder = "Select boot.img or rom.zip (full OTA)",
+                    placeholder = "Select init_boot.img, boot.img or rom.zip (full OTA)",
                     onSelect = {
                         bootPicker.launch(
                             arrayOf(
@@ -526,6 +533,76 @@ fun FileSelector(
                 tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
                 modifier = Modifier.size(20.dp)
             )
+        }
+    }
+}
+
+@Composable
+private fun KmiSelector(
+    kmi: String,
+    onSelect: (String) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val profile = remember { DeviceSupport.currentProfile() }
+    val detectedKmi = remember { DeviceSupport.defaultKmi() }
+
+    Box(modifier = Modifier.fillMaxWidth()) {
+        OutlinedButton(
+            onClick = { expanded = true },
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                horizontalAlignment = Alignment.Start
+            ) {
+                Text(
+                    text = "Kernel Module Interface (KMI)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = kmi,
+                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium)
+                )
+                Text(
+                    text = when {
+                        profile != null && kmi == profile.kmi -> "${profile.displayName} · auto-detected"
+                        profile != null -> "${profile.displayName} · manual override"
+                        kmi == detectedKmi -> "Auto-detected from kernel"
+                        else -> "Manual selection"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Icon(
+                imageVector = HugeIcons.ArrowDown01,
+                contentDescription = "Select KMI"
+            )
+        }
+
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false }
+        ) {
+            UpdateConfig.supportedKmis.forEach { option ->
+                DropdownMenuItem(
+                    text = { Text(option) },
+                    onClick = {
+                        onSelect(option)
+                        expanded = false
+                    },
+                    leadingIcon = if (option == kmi) {
+                        { Icon(HugeIcons.Tick01, contentDescription = null) }
+                    } else {
+                        null
+                    }
+                )
+            }
         }
     }
 }

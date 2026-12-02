@@ -16,6 +16,7 @@ import org.akuatech.ksupatcher.data.UpdateConfig
 import org.akuatech.ksupatcher.network.DownloadRepository
 import org.akuatech.ksupatcher.network.GitHubReleaseRepository
 import org.akuatech.ksupatcher.root.RootShell
+import org.akuatech.ksupatcher.util.DeviceSupport
 import org.akuatech.ksupatcher.util.RomZipExtractor
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -97,7 +98,7 @@ data class PatchState(
     val lastOutput: String? = null,
     val outputPath: String? = null,
     val rebootRequired: Boolean = false,
-    val kmi: String = "android12-5.10",
+    val kmi: String = DeviceSupport.defaultKmi(),
     val allowShell: Boolean = false,
     val enableAdbd: Boolean = false
 )
@@ -300,6 +301,10 @@ _state.update { it.copy(showDisclaimer = false, disclaimerDismissed = true) }
 
     fun selectMethod(method: InstallMethod) {
         _state.update { it.copy(patchState = it.patchState.copy(method = method)) }
+    }
+
+    fun selectKmi(kmi: String) {
+        _state.update { it.copy(patchState = it.patchState.copy(kmi = kmi)) }
     }
 
     fun toggleAllowShell(enabled: Boolean) {
@@ -507,17 +512,6 @@ _state.update { it.copy(showDisclaimer = false, disclaimerDismissed = true) }
             }
 
             val module = _state.value.patchState.modulePath
-            if (module.isNullOrBlank()) {
-                _state.update {
-                    it.copy(
-                        patchState = it.patchState.copy(
-                            isPatching = false,
-                            status = "Failed to download kernel module"
-                        )
-                    )
-                }
-                return@launch
-            }
 
             val command = buildList {
                 add(ksud.absolutePath)
@@ -526,8 +520,10 @@ _state.update { it.copy(showDisclaimer = false, disclaimerDismissed = true) }
                 add(boot)
                 add("--kmi")
                 add(kmi)
-                add("--module")
-                add(module)
+                if (!module.isNullOrBlank()) {
+                    add("--module")
+                    add(module)
+                }
                 add("-o")
                 add(workDir.absolutePath)
                 if (_state.value.patchState.allowShell) add("--allow-shell")
@@ -593,7 +589,10 @@ _state.update { it.copy(showDisclaimer = false, disclaimerDismissed = true) }
         val variant = _state.value.patchState.variant
         engine.prepareKsud(variant)
         if (_state.value.patchState.modulePath.isNullOrBlank()) {
-            val (name, path) = engine.resolveModule(variant, null).getOrThrow()
+            val (name, path) = engine.resolveModule(
+                variant,
+                null
+            ).getOrThrow()
             _state.update {
                 it.copy(
                     patchState = it.patchState.copy(

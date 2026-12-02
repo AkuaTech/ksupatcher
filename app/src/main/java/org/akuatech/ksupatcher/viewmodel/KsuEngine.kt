@@ -14,6 +14,7 @@ import org.akuatech.ksupatcher.data.UpdateConfig
 import org.akuatech.ksupatcher.network.DownloadRepository
 import org.akuatech.ksupatcher.network.GitHubReleaseRepository
 import org.akuatech.ksupatcher.root.RootShell
+import org.akuatech.ksupatcher.util.DeviceSupport
 import org.akuatech.ksupatcher.util.RomZipExtractor
 import java.io.File
 import java.util.Locale
@@ -69,19 +70,34 @@ class KsuEngine(
         return ksud
     }
 
-    suspend fun resolveModule(variant: KsuVariant, existing: String?): Result<Pair<String?, String>> =
+    suspend fun resolveModule(
+        variant: KsuVariant,
+        existing: String?,
+    ): Result<Pair<String?, String?>> =
         withContext(Dispatchers.IO) {
             runCatching {
                 if (!existing.isNullOrBlank()) return@runCatching null to existing
-                val tag = releaseRepository.fetchLatestTag(UpdateConfig.ksuLkmOwner, UpdateConfig.ksuLkmRepo).getOrThrow()
-                val asset = when (variant) {
-                    KsuVariant.KSU -> UpdateConfig.ksuModuleAsset
-                    KsuVariant.KSUN -> UpdateConfig.ksunModuleAsset
+                when (variant) {
+                    KsuVariant.KSU -> {
+                        // The bundled ksud is the official v3.3.1 Android
+                        // binary and embeds the matching LKM for every
+                        // supported KMI. Let ksud use it directly: no network
+                        // round-trip, no third-party module, and it still
+                        // works offline.
+                        null to null
+                    }
+                    KsuVariant.KSUN -> {
+                        val tag = releaseRepository.fetchLatestTag(
+                            UpdateConfig.ksunLkmOwner,
+                            UpdateConfig.ksunLkmRepo
+                        ).getOrThrow()
+                        val asset = UpdateConfig.ksunModuleAsset
+                        val moduleFile = File(workDir(), asset)
+                        val url = "https://github.com/${UpdateConfig.ksunLkmOwner}/${UpdateConfig.ksunLkmRepo}/releases/download/${tag}/${asset}"
+                        downloadRepository.download(url, moduleFile) { }.getOrThrow()
+                        asset to moduleFile.absolutePath
+                    }
                 }
-                val moduleFile = File(workDir(), asset)
-                val url = "https://github.com/${UpdateConfig.ksuLkmOwner}/${UpdateConfig.ksuLkmRepo}/releases/download/${tag}/${asset}"
-                downloadRepository.download(url, moduleFile) { }.getOrThrow()
-                asset to moduleFile.absolutePath
             }
         }
 
@@ -208,13 +224,20 @@ class KsuEngine(
             onLine("No kernel module found. Please select one manually or ensure your internet connection is active to auto-download.")
             throw it
         }.second
+        if (module == null) {
+            onLine("Using the official KernelSU ${UpdateConfig.ksuTag} module bundled with ksud")
+        }
 
         // pick init_boot vs boot from the device not the kmi
         val targetPartition = try {
             val hasInitBoot = RootShell.run("[ -e /dev/block/by-name/init_boot$targetSlot ] && echo yes || echo no").trim()
-            if (hasInitBoot == "yes") "init_boot" else "boot"
+            when {
+                hasInitBoot == "yes" -> "init_boot"
+                DeviceSupport.usesInitBoot() -> "init_boot"
+                else -> "boot"
+            }
         } catch (_: Throwable) {
-            "boot"
+            if (DeviceSupport.usesInitBoot()) "init_boot" else "boot"
         }
         onLine("Target partition: $targetPartition$targetSlot")
 
@@ -224,13 +247,16 @@ class KsuEngine(
             if (!lkmMode) add("--ota")
             add("--partition"); add(targetPartition)
             add("--kmi"); add(kmi)
-            add("--module"); add(module)
+            if (module != null) {
+                add("--module"); add(module)
+            }
             if (allowShell) add("--allow-shell")
             if (enableAdbd) add("--enable-adbd")
         }
         val ksudLine = (listOf(ksud.absolutePath) + ksudArgs).joinToString(" ") { shellQuote(it) }
         val rootCommand = listOf("su", "-c", ksudLine)
-        val displayCommand = "ksud " + ksudArgs.joinToString(" ").replace(module, File(module).name)
+        val displayCommand = "ksud " + ksudArgs.joinToString(" ")
+            .let { command -> module?.let { command.replace(it, File(it).name) } ?: command }
 
         onLine(
             if (lkmMode) "Installing to current slot ($currentSlot)..."
@@ -285,17 +311,23 @@ class KsuEngine(
             onLine("No kernel module found. Please select one manually or ensure your internet connection is active to auto-download.")
             throw it
         }.second
+        if (module == null) {
+            onLine("Using the official KernelSU ${UpdateConfig.ksuTag} module bundled with ksud")
+        }
 
         val ksudArgs = buildList {
             add("boot-patch")
             add("-b"); add(bootArg)
             add("--kmi"); add(kmi)
-            add("--module"); add(module)
+            if (module != null) {
+                add("--module"); add(module)
+            }
             add("-o"); add(wd.absolutePath)
             if (allowShell) add("--allow-shell")
             if (enableAdbd) add("--enable-adbd")
         }
-        val displayCommand = "ksud " + ksudArgs.joinToString(" ").replace(module, File(module).name)
+        val displayCommand = "ksud " + ksudArgs.joinToString(" ")
+            .let { command -> module?.let { command.replace(it, File(it).name) } ?: command }
         onLine("Patching ${sourceFile.name}")
         runCommand(listOf(ksud.absolutePath) + ksudArgs, wd, displayCommand) { onLine(it) }.getOrThrow()
 
@@ -351,16 +383,7 @@ class KsuEngine(
     }
 
     suspend fun hasInitBoot(): Boolean = withContext(Dispatchers.IO) {
-        runCatching {
-            val props = ProcessBuilder("getprop").start().inputStream.bufferedReader().use { it.readText() }
-            if (props.contains("init_boot", ignoreCase = true)) return@runCatching true
-            val release = android.system.Os.uname().release
-            val parts = release.substringBefore("-").split(".")
-            val major = parts.getOrNull(0)?.toIntOrNull() ?: 0
-            val minor = parts.getOrNull(1)?.toIntOrNull() ?: 0
-            // >= 5.15 kernels have init_boot
-            major > 5 || (major == 5 && minor >= 15)
-        }.getOrDefault(false)
+        DeviceSupport.usesInitBoot()
     }
 
     suspend fun runFlashKernel(
