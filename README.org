@@ -19,17 +19,24 @@
 
 Ksupatcher is a simple, native tool for managing KernelSU and KernelSU-Next directly on your phone. It handles boot image patching and OTA updates without needing a PC or manual shell scripts. The app uses Jetpack Compose for a clean Material 3 interface and a reliable root shell for the heavy lifting.
 
+Ksupatcher only modifies the image you explicitly select. It does not root the installed ROM by itself: root is granted per-app by the KernelSU manager after you flash a patched image and install the manager APK.
+
 * Compatibility
 
 - *Android 9.0+* (API 28)
 - Requires an *unlocked bootloader*.
-- Supports GKI-compatible devices (kernel versions 5.10 to 6.1).
+- Supports GKI-compatible devices (kernel versions 5.10 to 6.18).
+- Uses the official *KernelSU v3.3.1* release for the KernelSU variant, including its matching LKM. The LKM is selected from the device's KMI, which is detected from the kernel branch (not the Android userspace version).
+- Devices with a dedicated ~init_boot~ partition (Android 13+ GKI devices, including Xiaomi ~onyx~) are supported; patch ~init_boot.img~, not ~boot.img~.
+- Known device profiles:
+  - Xiaomi ~onyx~ (POCO F7 / Redmi Turbo 4 Pro): ~android15-6.6~, ~init_boot~.
 
 * Features
 
 - *Local Patching:* Patch boot images for KernelSU/KernelSU-Next on-device.
 - *OTA Survival:* Flash patched images to the inactive slot to keep root after a system update.
-- *LKM Support:* Download and install kernel modules (LKM) specific to your KMI.
+- *LKM Support:* Download and install kernel modules (LKM) specific to your KMI. For KernelSU the official v3.3.1 ksud binary already embeds the matching LKM for every supported KMI, so no download is needed; a custom module can still be selected.
+- *KMI Selection:* Auto-detects the KMI from the kernel branch and lets you override it.
 - *Live Logs:* Real-time terminal output from ~ksud~.
 - *Theming:* Full Material 3 and Monet (dynamic color) support.
 - *Updates:* Check for and install new app versions from GitHub.
@@ -46,13 +53,17 @@ Ksupatcher is a simple, native tool for managing KernelSU and KernelSU-Next dire
 
 ** Method 2: Manual Boot Patching
 
-1. Provide your stock ~boot.img~.
+1. Provide your stock ~init_boot.img~ (or ~boot.img~ on devices without an ~init_boot~ partition).
 2. In the *Install* tab, select *Patch Boot Image*.
 3. Select your file and tap *Start Patching*.
 4. Move the patched file from your Downloads folder to a PC and flash via fastboot:
 #+BEGIN_SRC shell
-fastboot flash boot boot-patched.img
+fastboot flash init_boot init_boot-patched.img
 #+END_SRC
+
+For a ROM zip, the app extracts ~init_boot.img~ automatically from the archive (or from ~payload.bin~ in a full OTA).
+
+After booting, install the matching KernelSU manager APK from the [[https://github.com/tiann/KernelSU/releases/tag/v3.3.1][official v3.3.1 release]].
 
 ** Method 3: Post-OTA Flash
 

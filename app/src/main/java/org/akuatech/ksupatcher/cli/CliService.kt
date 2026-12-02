@@ -20,6 +20,7 @@ import okhttp3.OkHttpClient
 import org.akuatech.ksupatcher.data.SettingsRepository
 import org.akuatech.ksupatcher.network.DownloadRepository
 import org.akuatech.ksupatcher.network.GitHubReleaseRepository
+import org.akuatech.ksupatcher.util.DeviceSupport
 import org.akuatech.ksupatcher.viewmodel.KsuEngine
 import org.akuatech.ksupatcher.viewmodel.KsuVariant
 
@@ -64,7 +65,7 @@ class CliService : Service() {
         val settings = SettingsRepository(applicationContext)
 
         scope.launch {
-            val kmi = kmiArg ?: "android12-5.10"
+            val kmi = kmiArg?.takeIf { it.isNotBlank() } ?: DeviceSupport.defaultKmi()
             Log.i(TAG, "action=$action variant=$variant kmi=$kmi allowShell=$allowShell enableAdbd=$enableAdbd")
             val result = if (action == "patch") {
                 engine.runFilePatch(
